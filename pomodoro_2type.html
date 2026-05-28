@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pomodoro</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=DM+Mono:wght@300;400&family=DM+Sans:wght@300;400&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* ── 테마 변수 ── */
+  :root {
+    --bg: #f5f4f0;
+    --surface: #eeede9;
+    --border: #dddcd8;
+    --text: #1a1a1a;
+    --muted: #999;
+    --ring-bg: #e8e7e3;
+    --work-color: #1a1a1a;
+    --break-color: #888;
+    --accent: #1a1a1a;
+    --font-time: 'DM Mono', monospace;
+    --font-ui: 'DM Sans', sans-serif;
+    --time-size: 42px;
+    --ring-size: 200px;
+    --ring-r: 90;
+    --ring-stroke: 3;
+    --circumference: 565.48;
+  }
+
+  :root.dark {
+    --bg: #0e0e0f;
+    --surface: #161618;
+    --border: #2a2a2e;
+    --text: #e8e4dc;
+    --muted: #555;
+    --ring-bg: #2a2a2e;
+    --work-color: #c9b99a;
+    --break-color: #c9b99a;
+    --accent: #c9b99a;
+    --font-time: 'Cormorant Garamond', serif;
+    --font-ui: 'DM Mono', monospace;
+    --time-size: 56px;
+    --ring-size: 220px;
+    --ring-r: 96;
+    --ring-stroke: 1;
+    --circumference: 603.19;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 2rem;
+    transition: background 0.4s, color 0.4s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* 다크 모드 배경 글로우 */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -40%; left: 50%; transform: translateX(-50%);
+    width: 600px; height: 600px;
+    background: radial-gradient(ellipse, rgba(201,185,154,0.04) 0%, transparent 70%);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  :root.dark body::before { opacity: 1; }
+
+  /* ── 테마 토글 버튼 ── */
+  .theme-toggle {
+    position: fixed;
+    top: 16px; right: 16px;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 5px 12px;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-family: var(--font-ui);
+    transition: color 0.2s, border-color 0.2s, background 0.2s;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .theme-toggle:hover { color: var(--text); border-color: var(--text); }
+  .theme-toggle .icon { font-size: 13px; }
+
+  /* ── 컨테이너 ── */
+  .container {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 다크 전용 top-label */
+  .top-label {
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic; font-weight: 300;
+    font-size: 13px; letter-spacing: 0.2em;
+    color: var(--muted); text-transform: uppercase;
+    height: 18px;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  :root.dark .top-label { opacity: 1; }
+
+  /* ── 모드 버튼 ── */
+  .mode-row { display: flex; gap: 1.5rem; align-items: center; }
+
+  .mode-btn {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px 0;
+    border-bottom: 1px solid transparent;
+    transition: color 0.2s, border-color 0.2s;
+  }
+  .mode-btn.active { color: var(--text); border-bottom-color: var(--accent); }
+  :root.dark .mode-btn.active { color: var(--accent); }
+
+  /* ── 링 ── */
+  .ring-wrap {
+    position: relative;
+    width: var(--ring-size);
+    height: var(--ring-size);
+    transition: width 0.4s, height 0.4s;
+  }
+
+  .ring-svg {
+    width: var(--ring-size);
+    height: var(--ring-size);
+    transform: rotate(-90deg);
+    transition: filter 0.4s;
+  }
+  :root.dark .ring-svg { filter: drop-shadow(0 0 12px rgba(201,185,154,0.15)); }
+
+  .ring-track { fill: none; stroke: var(--ring-bg); stroke-width: var(--ring-stroke); }
+  .ring-inner { fill: none; stroke: var(--border); stroke-width: 0.5; opacity: 0; transition: opacity 0.4s; }
+  :root.dark .ring-inner { opacity: 0.4; }
+
+  .ring-progress {
+    fill: none;
+    stroke: var(--work-color);
+    stroke-width: var(--ring-stroke);
+    stroke-linecap: round;
+    stroke-dasharray: 565.48;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 1s linear, stroke 0.4s;
+  }
+  :root.dark .ring-progress { stroke-linecap: butt; }
+
+  .time-display {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%); text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+
+  .time-num {
+    font-family: var(--font-time);
+    font-size: var(--time-size);
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    line-height: 1;
+    transition: font-family 0.4s, font-size 0.4s, color 0.4s;
+  }
+
+  .time-label {
+    font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* ── 컨트롤 ── */
+  .controls { display: flex; align-items: center; gap: 1.5rem; }
+
+  .ctrl-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); display: flex; align-items: center;
+    justify-content: center; transition: color 0.2s; padding: 4px;
+  }
+  .ctrl-btn:hover { color: var(--text); }
+  :root.dark .ctrl-btn:hover { color: var(--accent); }
+
+  .play-btn {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: var(--text); color: var(--bg); border: none;
+    cursor: pointer; display: flex; align-items: center;
+    justify-content: center; transition: transform 0.15s, opacity 0.2s, background 0.4s, color 0.4s, border 0.4s, box-shadow 0.3s;
+  }
+  .play-btn:hover { opacity: 0.85; }
+  .play-btn:active { transform: scale(0.95); }
+  :root.dark .play-btn {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--border);
+    width: 52px; height: 52px;
+  }
+  :root.dark .play-btn:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 20px rgba(201,185,154,0.15);
+    opacity: 1;
+  }
+
+  /* ── 세션 점 ── */
+  .session-row { display: flex; gap: 6px; align-items: center; }
+  .session-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ring-bg); transition: background 0.3s;
+  }
+  .session-dot.done { background: var(--accent); }
+  :root.dark .session-dot { width: 4px; height: 4px; }
+
+  /* ── 설정 패널 ── */
+  .settings-row {
+    display: flex; gap: 1.5rem; align-items: center;
+    width: 100%;
+    padding: 0;
+    transition: all 0.4s;
+  }
+  :root.dark .settings-row {
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 1.25rem 1.5rem;
+    background: var(--surface);
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .set-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  :root.dark .set-item { gap: 8px; }
+
+  .set-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  :root.dark .set-label { font-size: 9px; letter-spacing: 0.15em; }
+
+  .set-control { display: flex; align-items: center; gap: 8px; }
+  :root.dark .set-control { gap: 10px; }
+
+  .set-val {
+    font-family: 'DM Mono', monospace;
+    font-size: 14px; color: var(--text);
+    min-width: 24px; text-align: center;
+    transition: font-family 0.4s, font-size 0.4s, color 0.4s;
+  }
+  :root.dark .set-val {
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 300; font-size: 20px;
+  }
+
+  .set-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 16px; line-height: 1;
+    padding: 2px 4px; transition: color 0.15s;
+    font-family: 'DM Mono', monospace;
+  }
+  .set-btn:hover { color: var(--text); }
+  :root.dark .set-btn { font-size: 14px; }
+  :root.dark .set-btn:hover { color: var(--accent); }
+
+  .divider { width: 1px; height: 32px; background: var(--ring-bg); flex-shrink: 0; }
+  :root.dark .divider { height: 28px; background: var(--border); }
+
+  /* ── 구문 (다크 전용) ── */
+  .phrase {
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic; font-weight: 300;
+    font-size: 12px; color: var(--muted);
+    letter-spacing: 0.05em; text-align: center;
+    opacity: 0; transition: opacity 1s; min-height: 18px;
+    height: 0; overflow: hidden;
+    transition: height 0.4s, opacity 0.4s;
+  }
+  :root.dark .phrase { height: 18px; }
+
+  /* ── 하단 버튼 ── */
+  .bottom-row { display: flex; gap: 10px; width: 100%; }
+
+  .bottom-btn {
+    flex: 1; padding: 10px 0;
+    font-family: var(--font-ui);
+    font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; cursor: pointer;
+    border-radius: 4px; transition: all 0.2s;
+  }
+  :root.dark .bottom-btn { border-radius: 2px; font-size: 10px; letter-spacing: 0.15em; }
+
+  .btn-save {
+    background: var(--text); color: var(--bg); border: none;
+  }
+  .btn-save:hover { opacity: 0.8; }
+  :root.dark .btn-save { background: var(--accent); color: #0e0e0f; }
+
+  .btn-config {
+    background: none; color: var(--text); border: 1px solid var(--border);
+  }
+  .btn-config:hover { background: var(--surface); }
+  :root.dark .btn-config { color: var(--muted); }
+  :root.dark .btn-config:hover { color: var(--accent); border-color: var(--accent); background: none; }
+
+  /* ── 저장 토스트 ── */
+  .save-toast {
+    font-size: 11px; letter-spacing: 0.08em;
+    color: var(--muted); text-align: center;
+    height: 16px; opacity: 0; transition: opacity 0.3s;
+  }
+  .save-toast.show { opacity: 1; }
+  :root.dark .save-toast { font-size: 10px; letter-spacing: 0.1em; }
+
+  /* ── 설정 모달 ── */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(245,244,240,0.85);
+    backdrop-filter: blur(4px);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  :root.dark .modal-overlay { background: rgba(14,14,15,0.88); backdrop-filter: blur(6px); }
+  .modal-overlay.open { display: flex; }
+
+  .modal {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.75rem;
+    width: 100%; max-width: 300px;
+    display: flex; flex-direction: column; gap: 1.5rem;
+  }
+  :root.dark .modal { background: var(--surface); border-radius: 4px; padding: 2rem; gap: 1.75rem; }
+
+  .modal-title {
+    font-size: 13px; font-weight: 400;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--text);
+    transition: font-family 0.4s, font-size 0.4s;
+  }
+  :root.dark .modal-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-style: italic; font-weight: 300;
+    font-size: 18px; letter-spacing: 0.05em; text-transform: none;
+  }
+
+  .modal-section { display: flex; flex-direction: column; gap: 12px; }
+  :root.dark .modal-section { gap: 14px; }
+
+  .modal-section-label {
+    font-size: 10px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted);
+    border-bottom: 1px solid var(--border); padding-bottom: 6px;
+  }
+  :root.dark .modal-section-label { font-size: 9px; letter-spacing: 0.2em; padding-bottom: 8px; }
+
+  .modal-row { display: flex; align-items: center; justify-content: space-between; }
+  .modal-row-label { font-size: 13px; color: var(--text); }
+  :root.dark .modal-row-label { font-size: 12px; letter-spacing: 0.05em; }
+
+  .modal-control { display: flex; align-items: center; gap: 12px; }
+  :root.dark .modal-control { gap: 14px; }
+
+  .modal-val {
+    font-family: 'DM Mono', monospace;
+    font-size: 15px; color: var(--text);
+    min-width: 28px; text-align: center;
+  }
+  :root.dark .modal-val {
+    font-family: 'Cormorant Garamond', serif;
+    font-weight: 300; font-size: 20px; color: var(--accent);
+  }
+
+  .modal-btn {
+    background: none; border: 1px solid var(--border);
+    width: 26px; height: 26px; border-radius: 4px;
+    cursor: pointer; color: var(--text); font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, color 0.2s, border-color 0.2s;
+    font-family: 'DM Mono', monospace;
+  }
+  .modal-btn:hover { background: var(--surface); }
+  :root.dark .modal-btn { color: var(--muted); border-radius: 2px; }
+  :root.dark .modal-btn:hover { color: var(--accent); border-color: var(--accent); background: none; }
+
+  .modal-close {
+    width: 100%; padding: 10px;
+    background: var(--text); color: var(--bg);
+    border: none; border-radius: 4px;
+    font-family: var(--font-ui);
+    font-size: 12px; letter-spacing: 0.08em;
+    text-transform: uppercase; cursor: pointer;
+    transition: opacity 0.2s, color 0.2s, border-color 0.2s;
+  }
+  .modal-close:hover { opacity: 0.8; }
+  :root.dark .modal-close {
+    background: none; color: var(--muted);
+    border: 1px solid var(--border); border-radius: 2px;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px; letter-spacing: 0.15em;
+  }
+  :root.dark .modal-close:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 테마 토글 -->
+<button class="theme-toggle" onclick="toggleTheme()" id="themeBtn">
+  <span class="icon">☀</span>
+  <span id="themeLabel">라이트</span>
+</button>
+
+<div class="container">
+
+  <div class="top-label">pomodoro</div>
+
+  <div class="mode-row">
+    <button class="mode-btn active" id="btn-work" onclick="setMode('work')">집중</button>
+    <button class="mode-btn" id="btn-short" onclick="setMode('short')">짧은 휴식</button>
+    <button class="mode-btn" id="btn-long" onclick="setMode('long')">긴 휴식</button>
+  </div>
+
+  <div class="ring-wrap" id="ringWrap">
+    <svg class="ring-svg" id="ringSvg" viewBox="0 0 200 200">
+      <circle class="ring-inner" id="ringInner" cx="100" cy="100" r="82"/>
+      <circle class="ring-track" id="ringTrack" cx="100" cy="100" r="90"/>
+      <circle class="ring-progress" id="ring" cx="100" cy="100" r="90"/>
+    </svg>
+    <div class="time-display">
+      <div class="time-num" id="timeDisplay">25:00</div>
+      <div class="time-label" id="modeLabel">집중</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" onclick="resetTimer()" title="리셋">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+        <path d="M3 3v5h5"/>
+      </svg>
+    </button>
+    <button class="play-btn" onclick="toggleTimer()">
+      <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="5,3 19,12 5,21"/>
+      </svg>
+    </button>
+    <button class="ctrl-btn" onclick="skipSession()" title="다음">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 4l10 8-10 8V4z"/><line x1="19" y1="4" x2="19" y2="20"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="session-row" id="sessionDots"></div>
+
+  <div class="settings-row">
+    <div class="set-item">
+      <div class="set-label">집중</div>
+      <div class="set-control">
+        <button class="set-btn" onclick="adjustTime('work', -1)">−</button>
+        <div class="set-val" id="set-work">25</div>
+        <button class="set-btn" onclick="adjustTime('work', 1)">+</button>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="set-item">
+      <div class="set-label">짧은 휴식</div>
+      <div class="set-control">
+        <button class="set-btn" onclick="adjustTime('short', -1)">−</button>
+        <div class="set-val" id="set-short">5</div>
+        <button class="set-btn" onclick="adjustTime('short', 1)">+</button>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="set-item">
+      <div class="set-label">긴 휴식</div>
+      <div class="set-control">
+        <button class="set-btn" onclick="adjustTime('long', -1)">−</button>
+        <div class="set-val" id="set-long">15</div>
+        <button class="set-btn" onclick="adjustTime('long', 1)">+</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-row">
+    <button class="bottom-btn btn-save" onclick="saveSettings()">시간 저장</button>
+    <button class="bottom-btn btn-config" onclick="openModal()">설정</button>
+  </div>
+
+  <div class="save-toast" id="saveToast">설정이 저장되었습니다</div>
+
+  <div class="phrase" id="phrase"></div>
+
+</div>
+
+<!-- 설정 모달 -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-title">설정</div>
+    <div class="modal-section">
+      <div class="modal-section-label">사이클</div>
+      <div class="modal-row">
+        <div class="modal-row-label">긴 휴식 전 집중 횟수</div>
+        <div class="modal-control">
+          <button class="modal-btn" onclick="adjustCycle(-1)">−</button>
+          <div class="modal-val" id="cycleVal">4</div>
+          <button class="modal-btn" onclick="adjustCycle(1)">+</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-section">
+      <div class="modal-section-label">미리보기</div>
+      <div id="cyclePreview" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;"></div>
+    </div>
+    <button class="modal-close" onclick="closeModal()">닫기</button>
+  </div>
+</div>
+
+<script>
+// ── 테마 ──────────────────────────────────────────────
+let isDark = localStorage.getItem('pomo_theme') === 'dark';
+const root = document.documentElement;
+const themeBtn = document.getElementById('themeBtn');
+const themeLabel = document.getElementById('themeLabel');
+
+function applyTheme() {
+  if (isDark) {
+    root.classList.add('dark');
+    themeBtn.querySelector('.icon').textContent = '☾';
+    themeLabel.textContent = '다크';
+  } else {
+    root.classList.remove('dark');
+    themeBtn.querySelector('.icon').textContent = '☀';
+    themeLabel.textContent = '라이트';
+  }
+  updateRingGeometry();
+  updateDisplay();
+}
+
+function toggleTheme() {
+  isDark = !isDark;
+  localStorage.setItem('pomo_theme', isDark ? 'dark' : 'light');
+  applyTheme();
+  if (isDark) showPhrase(mode);
+}
+
+// ── 링 지오메트리 (테마별) ─────────────────────────────
+const LIGHT = { r: 90, stroke: 3, size: 200, viewBox: '0 0 200 200', circumference: 2 * Math.PI * 90 };
+const DARK  = { r: 96, stroke: 1, size: 220, viewBox: '0 0 220 220', circumference: 2 * Math.PI * 96 };
+
+let circumference = LIGHT.circumference;
+
+function updateRingGeometry() {
+  const g = isDark ? DARK : LIGHT;
+  circumference = g.circumference;
+
+  const wrap = document.getElementById('ringWrap');
+  const svg = document.getElementById('ringSvg');
+  const track = document.getElementById('ringTrack');
+  const inner = document.getElementById('ringInner');
+  const ring = document.getElementById('ring');
+
+  wrap.style.width = g.size + 'px';
+  wrap.style.height = g.size + 'px';
+  svg.setAttribute('viewBox', g.viewBox);
+  svg.style.width = g.size + 'px';
+  svg.style.height = g.size + 'px';
+
+  const cx = g.size / 2;
+  const cy = g.size / 2;
+  track.setAttribute('cx', cx); track.setAttribute('cy', cy); track.setAttribute('r', g.r);
+  inner.setAttribute('cx', cx); inner.setAttribute('cy', cy);
+  ring.setAttribute('cx', cx);  ring.setAttribute('cy', cy);  ring.setAttribute('r', g.r);
+  ring.style.strokeDasharray = g.circumference;
+  ring.style.strokeWidth = g.stroke;
+  track.style.strokeWidth = g.stroke;
+}
+
+// ── 포모도로 로직 ──────────────────────────────────────
+const ring = document.getElementById('ring');
+const timeDisplay = document.getElementById('timeDisplay');
+const modeLabel = document.getElementById('modeLabel');
+const playIcon = document.getElementById('playIcon');
+const sessionDotsEl = document.getElementById('sessionDots');
+const saveToast = document.getElementById('saveToast');
+const phraseEl = document.getElementById('phrase');
+const cycleValEl = document.getElementById('cycleVal');
+const cyclePreviewEl = document.getElementById('cyclePreview');
+
+const modeNames = { work: '집중', short: '짧은 휴식', long: '긴 휴식' };
+const phrases = {
+  work:  ['집중의 시간.', '깊이 들어가.', '지금 이 순간.', '고요하게.'],
+  short: ['잠시 숨을 쉬어.', '가볍게 눈을 감아.', '천천히.'],
+  long:  ['잘 했어.', '오늘도 충분해.', '쉬어도 돼.']
+};
+
+const savedKey = 'pomo_settings_v2';
+const saved = JSON.parse(localStorage.getItem(savedKey) || 'null');
+const settings = saved ? {...saved} : { work: 25, short: 5, long: 15 };
+let sessionsBeforeLong = saved ? (saved.sessions || 4) : 4;
+
+let mode = 'work';
+let totalSeconds = settings.work * 60;
+let remaining = totalSeconds;
+let running = false;
+let interval = null;
+let sessionCount = 0;
+
+['work','short','long'].forEach(k => {
+  document.getElementById('set-' + k).textContent = settings[k];
+});
+
+function showPhrase(m) {
+  if (!isDark) return;
+  const list = phrases[m];
+  phraseEl.style.opacity = 0;
+  setTimeout(() => {
+    phraseEl.textContent = list[Math.floor(Math.random() * list.length)];
+    phraseEl.style.opacity = 1;
+  }, 400);
+}
+
+function buildDots() {
+  sessionDotsEl.innerHTML = '';
+  for (let i = 0; i < sessionsBeforeLong; i++) {
+    const d = document.createElement('div');
+    d.className = 'session-dot' + (i < sessionCount ? ' done' : '');
+    sessionDotsEl.appendChild(d);
+  }
+}
+
+function buildCyclePreview() {
+  cyclePreviewEl.innerHTML = '';
+  for (let i = 0; i < sessionsBeforeLong; i++) {
+    const d = document.createElement('div');
+    d.style.cssText = 'width:7px;height:7px;border-radius:50%;background:var(--accent);opacity:0.5;';
+    cyclePreviewEl.appendChild(d);
+  }
+  const arrow = document.createElement('span');
+  arrow.textContent = '→ 긴 휴식';
+  arrow.style.cssText = 'font-size:11px;color:var(--muted);letter-spacing:0.05em;';
+  cyclePreviewEl.appendChild(arrow);
+}
+
+function setMode(m) {
+  if (running) toggleTimer();
+  mode = m;
+  totalSeconds = settings[m] * 60;
+  remaining = totalSeconds;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-' + m).classList.add('active');
+  modeLabel.textContent = modeNames[m];
+  ring.style.stroke = (m === 'work') ? 'var(--work-color)' : 'var(--break-color)';
+  showPhrase(m);
+  updateDisplay();
+}
+
+function updateDisplay() {
+  const m = Math.floor(remaining / 60);
+  const s = remaining % 60;
+  timeDisplay.textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  ring.style.strokeDashoffset = circumference * (remaining / totalSeconds);
+}
+
+function toggleTimer() {
+  if (running) {
+    clearInterval(interval); running = false;
+    playIcon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+  } else {
+    running = true;
+    playIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    interval = setInterval(() => {
+      remaining--;
+      updateDisplay();
+      if (remaining <= 0) {
+        clearInterval(interval); running = false;
+        playIcon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+        onComplete();
+      }
+    }, 1000);
+  }
+}
+
+function onComplete() {
+  if (mode === 'work') {
+    sessionCount = (sessionCount + 1) % sessionsBeforeLong;
+    buildDots();
+    setMode(sessionCount === 0 ? 'long' : 'short');
+  } else {
+    setMode('work');
+  }
+}
+
+function resetTimer() {
+  if (running) toggleTimer();
+  remaining = totalSeconds;
+  updateDisplay();
+}
+
+function skipSession() {
+  if (running) toggleTimer();
+  onComplete();
+}
+
+function adjustTime(type, delta) {
+  const min = type === 'work' ? 5 : 1;
+  const max = type === 'work' ? 90 : 30;
+  settings[type] = Math.min(max, Math.max(min, settings[type] + delta));
+  document.getElementById('set-' + type).textContent = settings[type];
+  if (mode === type) {
+    totalSeconds = settings[type] * 60;
+    remaining = totalSeconds;
+    updateDisplay();
+  }
+}
+
+function saveSettings() {
+  const toSave = { ...settings, sessions: sessionsBeforeLong };
+  localStorage.setItem(savedKey, JSON.stringify(toSave));
+  saveToast.classList.add('show');
+  setTimeout(() => saveToast.classList.remove('show'), 2000);
+}
+
+function adjustCycle(delta) {
+  sessionsBeforeLong = Math.min(8, Math.max(1, sessionsBeforeLong + delta));
+  cycleValEl.textContent = sessionsBeforeLong;
+  buildDots();
+  buildCyclePreview();
+}
+
+function openModal() {
+  cycleValEl.textContent = sessionsBeforeLong;
+  buildCyclePreview();
+  document.getElementById('modalOverlay').classList.add('open');
+}
+
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('open');
+}
+
+document.getElementById('modalOverlay').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+// ── 초기화 ────────────────────────────────────────────
+applyTheme();
+buildDots();
+updateDisplay();
+if (isDark) showPhrase('work');
+</script>
+</body>
+</html>
